@@ -123,7 +123,7 @@
 
   // phones: one page at a time, drawn on a canvas with a real paper curl.
   // Forward: the page curls up from the bottom-right corner and turns over to the left.
-  // Back: the previous page comes back from the left and lays down on top (the same turn played in reverse).
+  // Back: the mirror image: the bottom-left corner lifts and the page peels away to the right.
   var IMGS = PAGES.map(function (src) { var im = new Image(); im.src = src; return im; });
   function PhoneBook(holder, s, start) {
     var self = this, cur = start || 0, handlers = {}, anim = null, drag = null;
@@ -134,7 +134,9 @@
     holder.appendChild(cv);
     var ctx = cv.getContext("2d");
     function img(i) { return IMGS[i]; }
-    function drawPage(i) { var im = img(i); if (im && im.complete && im.naturalWidth) { ctx.drawImage(im, 0, 0, W, H); } else { ctx.fillStyle = "#f4f0ea"; ctx.fillRect(0, 0, W, H); } }
+    var MIR = false;
+    function drawPage(i) { if (MIR) { ctx.save(); ctx.transform(-1, 0, 0, 1, W, 0); drawPage0(i); ctx.restore(); } else { drawPage0(i); } }
+    function drawPage0(i) { var im = img(i); if (im && im.complete && im.naturalWidth) { ctx.drawImage(im, 0, 0, W, H); } else { ctx.fillStyle = "#f4f0ea"; ctx.fillRect(0, 0, W, H); } }
     // keep only the part of the page on one side of the fold line
     function clipHalf(poly, M, d, keepPositive) {
       var out = [];
@@ -149,9 +151,11 @@
     }
     function path(poly) { ctx.beginPath(); poly.forEach(function (p, k) { if (k) { ctx.lineTo(p[0], p[1]); } else { ctx.moveTo(p[0], p[1]); } }); ctx.closePath(); }
     // t = 0: page lying flat; t = 1: page fully turned to the left
-    function render(turning, under, t) {
+    function render(turning, under, t, mir) {
+      MIR = !!mir;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
+      if (MIR) { ctx.transform(-1, 0, 0, 1, W, 0); }   // back turn: the same curl, mirrored (spine on the right)
       if (t <= 0.0001) { drawPage(turning); return; }
       if (t >= 0.9999) { drawPage(under); return; }
       var C0 = [W, H];
@@ -191,7 +195,7 @@
       g3.addColorStop(0, "rgba(0,0,0,.25)"); g3.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = g3; ctx.fillRect(0, 0, W, H); ctx.restore();
     }
     var state = { turning: cur, under: cur, t: 0 };
-    function paint() { render(state.turning, state.under, state.t); }
+    function paint() { render(state.turning, state.under, state.t, state.mir); }
     function ease(x) { return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2; }
     function animate(from, to, ms, after) {
       var t0 = performance.now();
@@ -214,8 +218,8 @@
     };
     this.flipPrev = function () {
       if (anim || cur <= 0) { return; }
-      state = { turning: cur - 1, under: cur, t: 1 };
-      animate(1, 0, 900, function () { settle(cur - 1); });
+      state = { turning: cur, under: cur - 1, t: 0, mir: true };
+      animate(0, 1, 900, function () { settle(cur - 1); });
     };
     // drag the page with a finger, like a real page
     cv.addEventListener("pointerdown", function (e) {
@@ -230,7 +234,7 @@
       if (Math.abs(dx) > 6) { drag.moved = true; }
       if (!drag.moved) { return; }
       if (!drag.back && cur < PAGES.length - 1) { state = { turning: cur, under: cur + 1, t: Math.max(0, Math.min(1, -dx / W)) }; paint(); }
-      if (drag.back && cur > 0) { state = { turning: cur - 1, under: cur, t: 1 - Math.max(0, Math.min(1, dx / W)) }; paint(); }
+      if (drag.back && cur > 0) { state = { turning: cur, under: cur - 1, t: Math.max(0, Math.min(1, dx / W)), mir: true }; paint(); }
     });
     function end(e) {
       if (!drag) { return; }
@@ -239,7 +243,7 @@
       if (!d0.back && state.under !== state.turning) {
         if (state.t > 0.25) { animate(state.t, 1, 500, function () { settle(cur + 1); }); } else { animate(state.t, 0, 350, function () { settle(cur); }); }
       } else if (d0.back && state.under !== state.turning) {
-        if (state.t < 0.75) { animate(state.t, 0, 500, function () { settle(cur - 1); }); } else { animate(state.t, 1, 350, function () { settle(cur); }); }
+        if (state.t > 0.25) { animate(state.t, 1, 500, function () { settle(cur - 1); }); } else { animate(state.t, 0, 350, function () { settle(cur); }); }
       }
     }
     cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
